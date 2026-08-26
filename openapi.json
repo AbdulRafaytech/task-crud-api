@@ -1,0 +1,112 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Task API",
+    "version": "1.0.0",
+    "description": "A simple CRUD API for managing a to-do list. Data is stored in memory and resets when the server restarts."
+  },
+  "servers": [{ "url": "http://localhost:3000" }],
+  "paths": {
+    "/": {
+      "get": {
+        "summary": "API info",
+        "description": "Returns basic information about this API.",
+        "responses": { "200": { "description": "API info returned" } }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Health check",
+        "description": "Confirms the server is running.",
+        "responses": { "200": { "description": "Server is healthy" } }
+      }
+    },
+    "/tasks": {
+      "get": {
+        "summary": "List all tasks",
+        "description": "Returns all tasks. Supports optional filtering by done status and search by title.",
+        "parameters": [
+          { "name": "done", "in": "query", "schema": { "type": "boolean" }, "description": "Filter by completion status" },
+          { "name": "search", "in": "query", "schema": { "type": "string" }, "description": "Search tasks by title" }
+        ],
+        "responses": { "200": { "description": "List of tasks returned" } }
+      },
+      "post": {
+        "summary": "Create a new task",
+        "description": "Creates a new task. 'title' is required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "title": { "type": "string", "example": "Buy milk" } },
+                "required": ["title"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Task created" },
+          "400": { "description": "Invalid input - title missing or empty" }
+        }
+      }
+    },
+    "/tasks/{id}": {
+      "get": {
+        "summary": "Get a single task",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": { "description": "Task found" },
+          "404": { "description": "Task not found" }
+        }
+      },
+      "put": {
+        "summary": "Update a task",
+        "description": "Updates title and/or done status for a task.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": { "type": "string", "example": "Buy almond milk" },
+                  "done": { "type": "boolean", "example": true }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Task updated" },
+          "400": { "description": "Invalid input" },
+          "404": { "description": "Task not found" }
+        }
+      },
+      "delete": {
+        "summary": "Delete a task",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "204": { "description": "Task deleted" },
+          "404": { "description": "Task not found" }
+        }
+      }
+    },
+    "/stats": {
+      "get": {
+        "summary": "Task statistics (bonus)",
+        "description": "Returns total, done, and open task counts.",
+        "responses": { "200": { "description": "Stats returned" } }
+      }
+    },
+    "/reset": {
+      "post": {
+        "summary": "Reset tasks (bonus)",
+        "description": "Restores the 3 example tasks. Useful for demos.",
+        "responses": { "200": { "description": "Tasks reset" } }
+      }
+    }
+  }
+}
