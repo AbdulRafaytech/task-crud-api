@@ -1,6 +1,7 @@
 const express = require("express");
 const swaggerUi = require("swagger-ui-express");
 const openapiSpec = require("./openapi.json");
+const { db, toApiTask } = require("./db");
 
 const app = express();
 const PORT = 3000;
@@ -8,23 +9,13 @@ const PORT = 3000;
 app.use(express.json());
 
 // ---------------------------------------------------------------------
-// Stage 2: "database" — just an in-memory array. Data resets when the
-// server restarts (there's no database yet, that's next week's lesson).
-// ---------------------------------------------------------------------
-let tasks = [
-  { id: 1, title: "Buy milk", done: false },
-  { id: 2, title: "Finish CodeAlpha internship task", done: false },
-  { id: 3, title: "Review FlyRank assignment", done: true },
-];
-let nextId = 4; // simple auto-increment counter for new task ids
-
-// ---------------------------------------------------------------------
-// Stage 1: root and health endpoints
+// Stage 1: root and health endpoints (unchanged from Assignment 1)
 // ---------------------------------------------------------------------
 app.get("/", (req, res) => {
   res.json({
     name: "Task API",
-    version: "1.0",
+    version: "2.0",
+    storage: "SQLite (tasks.db)",
     endpoints: ["/tasks"],
   });
 });
@@ -34,60 +25,72 @@ app.get("/health", (req, res) => {
 });
 
 // ---------------------------------------------------------------------
-// Bonus extras (optional): stats + reset
-// Placed before "/tasks/:id" so "/tasks/stats" isn't swallowed by :id
+// Bonus: stats using SQL COUNT() instead of counting in JavaScript
 // ---------------------------------------------------------------------
 app.get("/stats", (req, res) => {
-  const total = tasks.length;
-  const done = tasks.filter((t) => t.done).length;
+  const row = db
+    .prepare("SELECT COUNT(*) AS total, SUM(done) AS done FROM tasks")
+    .get();
+  const total = row.total;
+  const done = row.done || 0;
   res.json({ total, done, open: total - done });
 });
 
+// Bonus: reset back to the 3 example tasks (wipes the table and reseeds)
 app.post("/reset", (req, res) => {
-  tasks = [
-    { id: 1, title: "Buy milk", done: false },
-    { id: 2, title: "Finish CodeAlpha internship task", done: false },
-    { id: 3, title: "Review FlyRank assignment", done: true },
-  ];
-  nextId = 4;
+  db.exec("DELETE FROM tasks");
+  const insert = db.prepare("INSERT INTO tasks (title, done) VALUES (?, ?)");
+  insert.run("Buy milk", 0);
+  insert.run("Finish CodeAlpha internship task", 0);
+  insert.run("Review FlyRank assignment", 1);
+
+  const tasks = db.prepare("SELECT * FROM tasks").all().map(toApiTask);
   res.json({ message: "Tasks reset to the 3 example tasks", tasks });
 });
 
 // ---------------------------------------------------------------------
-// Stage 2: Read — list all tasks (with optional filtering/search extras)
+// Stage 1: Read — now backed by SQL queries instead of array.filter/find
 // ---------------------------------------------------------------------
 app.get("/tasks", (req, res) => {
-  let result = tasks;
+  let query = "SELECT * FROM tasks WHERE 1=1";
+  const params = [];
 
-  // Bonus extra: filter by done status -> /tasks?done=true
+  // Bonus extra: filter by done -> /tasks?done=true (SQL WHERE clause)
   if (req.query.done !== undefined) {
-    const wantDone = req.query.done === "true";
-    result = result.filter((t) => t.done === wantDone);
+    query += " AND done = ?";
+    params.push(req.query.done === "true" ? 1 : 0);
   }
 
-  // Bonus extra: search by title -> /tasks?search=milk
+  // Bonus extra: search by title -> /tasks?search=milk (SQL LIKE operator)
   if (req.query.search) {
-    const term = req.query.search.toLowerCase();
-    result = result.filter((t) => t.title.toLowerCase().includes(term));
+    query += " AND title LIKE ?";
+    params.push(`%${req.query.search}%`);
   }
 
-  res.json(result);
+  // Bonus extra: sort alphabetically -> /tasks?sort=title
+  if (req.query.sort === "title") {
+    query += " ORDER BY title ASC";
+  } else {
+    query += " ORDER BY id ASC";
+  }
+
+  const rows = db.prepare(query).all(...params);
+  res.json(rows.map(toApiTask));
 });
 
-// Stage 2: Read — get a single task by id
 app.get("/tasks/:id", (req, res) => {
   const id = Number(req.params.id);
-  const task = tasks.find((t) => t.id === id);
+  const row = db.prepare("SELECT * FROM tasks WHERE id = ?").get(id);
 
-  if (!task) {
+  if (!row) {
     return res.status(404).json({ error: `Task ${id} not found` });
   }
 
-  res.json(task);
+  res.json(toApiTask(row));
 });
 
 // ---------------------------------------------------------------------
-// Stage 3: Create — POST a new task, with input validation
+// Stage 2: Create — INSERT into the database instead of array.push
 // ---------------------------------------------------------------------
 app.post("/tasks", (req, res) => {
   const { title } = req.body;
@@ -96,20 +99,25 @@ app.post("/tasks", (req, res) => {
     return res.status(400).json({ error: "'title' is required and cannot be empty" });
   }
 
-  const newTask = { id: nextId++, title: title.trim(), done: false };
-  tasks.push(newTask);
+  const result = db
+    .prepare("INSERT INTO tasks (title, done) VALUES (?, 0)")
+    .run(title.trim());
 
-  res.status(201).json(newTask);
+  const newTask = db
+    .prepare("SELECT * FROM tasks WHERE id = ?")
+    .get(result.lastInsertRowid);
+
+  res.status(201).json(toApiTask(newTask));
 });
 
 // ---------------------------------------------------------------------
-// Stage 4: Update — PUT replaces title and/or done for a task
+// Stage 3: Update & Delete — SQL UPDATE / DELETE instead of array edits
 // ---------------------------------------------------------------------
 app.put("/tasks/:id", (req, res) => {
   const id = Number(req.params.id);
-  const task = tasks.find((t) => t.id === id);
+  const existing = db.prepare("SELECT * FROM tasks WHERE id = ?").get(id);
 
-  if (!task) {
+  if (!existing) {
     return res.status(404).json({ error: `Task ${id} not found` });
   }
 
@@ -125,31 +133,34 @@ app.put("/tasks/:id", (req, res) => {
     return res.status(400).json({ error: "'done' must be true or false" });
   }
 
-  if (title !== undefined) task.title = title.trim();
-  if (done !== undefined) task.done = done;
+  const newTitle = title !== undefined ? title.trim() : existing.title;
+  const newDone = done !== undefined ? (done ? 1 : 0) : existing.done;
 
-  res.json(task);
+  db.prepare(
+    "UPDATE tasks SET title = ?, done = ?, updated_at = datetime('now') WHERE id = ?"
+  ).run(newTitle, newDone, id);
+
+  const updated = db.prepare("SELECT * FROM tasks WHERE id = ?").get(id);
+  res.json(toApiTask(updated));
 });
 
-// Stage 4: Delete — remove a task
 app.delete("/tasks/:id", (req, res) => {
   const id = Number(req.params.id);
-  const index = tasks.findIndex((t) => t.id === id);
+  const result = db.prepare("DELETE FROM tasks WHERE id = ?").run(id);
 
-  if (index === -1) {
+  if (result.changes === 0) {
     return res.status(404).json({ error: `Task ${id} not found` });
   }
 
-  tasks.splice(index, 1);
   res.status(204).send();
 });
 
 // ---------------------------------------------------------------------
-// Stage 5: Swagger UI — interactive docs at /docs
+// Swagger UI — interactive docs at /docs
 // ---------------------------------------------------------------------
 app.use("/docs", swaggerUi.serve, swaggerUi.setup(openapiSpec));
 
 app.listen(PORT, () => {
-  console.log(`Task API running at http://localhost:${PORT}`);
+  console.log(`Task API (SQLite) running at http://localhost:${PORT}`);
   console.log(`Swagger UI available at http://localhost:${PORT}/docs`);
 });

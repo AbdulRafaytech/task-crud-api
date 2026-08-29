@@ -2,38 +2,36 @@
   "openapi": "3.0.0",
   "info": {
     "title": "Task API",
-    "version": "1.0.0",
-    "description": "A simple CRUD API for managing a to-do list. Data is stored in memory and resets when the server restarts."
+    "version": "2.0.0",
+    "description": "A CRUD API for managing a to-do list, backed by a SQLite database (tasks.db). Data now survives server restarts."
   },
   "servers": [{ "url": "http://localhost:3000" }],
   "paths": {
     "/": {
       "get": {
         "summary": "API info",
-        "description": "Returns basic information about this API.",
         "responses": { "200": { "description": "API info returned" } }
       }
     },
     "/health": {
       "get": {
         "summary": "Health check",
-        "description": "Confirms the server is running.",
         "responses": { "200": { "description": "Server is healthy" } }
       }
     },
     "/tasks": {
       "get": {
         "summary": "List all tasks",
-        "description": "Returns all tasks. Supports optional filtering by done status and search by title.",
+        "description": "Supports filtering by done status, search by title, and sorting.",
         "parameters": [
           { "name": "done", "in": "query", "schema": { "type": "boolean" }, "description": "Filter by completion status" },
-          { "name": "search", "in": "query", "schema": { "type": "string" }, "description": "Search tasks by title" }
+          { "name": "search", "in": "query", "schema": { "type": "string" }, "description": "Search tasks by title (SQL LIKE)" },
+          { "name": "sort", "in": "query", "schema": { "type": "string", "enum": ["title"] }, "description": "Sort alphabetically by title" }
         ],
         "responses": { "200": { "description": "List of tasks returned" } }
       },
       "post": {
         "summary": "Create a new task",
-        "description": "Creates a new task. 'title' is required.",
         "requestBody": {
           "required": true,
           "content": {
@@ -63,7 +61,6 @@
       },
       "put": {
         "summary": "Update a task",
-        "description": "Updates title and/or done status for a task.",
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
         "requestBody": {
           "required": true,
@@ -96,15 +93,13 @@
     },
     "/stats": {
       "get": {
-        "summary": "Task statistics (bonus)",
-        "description": "Returns total, done, and open task counts.",
+        "summary": "Task statistics (bonus, computed via SQL COUNT)",
         "responses": { "200": { "description": "Stats returned" } }
       }
     },
     "/reset": {
       "post": {
         "summary": "Reset tasks (bonus)",
-        "description": "Restores the 3 example tasks. Useful for demos.",
         "responses": { "200": { "description": "Tasks reset" } }
       }
     }

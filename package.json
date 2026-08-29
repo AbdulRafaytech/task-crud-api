@@ -1,13 +1,14 @@
 {
   "name": "task-crud-api",
-  "version": "1.0.0",
-  "description": "A simple CRUD API for managing tasks - FlyRank BE-01 assignment",
+  "version": "2.0.0",
+  "description": "CRUD API for tasks, now backed by a SQLite database (FlyRank BE-02)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js"
   },
   "dependencies": {
+    "better-sqlite3": "^11.3.0",
     "express": "^4.19.2",
     "swagger-ui-express": "^5.0.1"
   },
